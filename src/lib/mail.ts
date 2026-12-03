@@ -9,6 +9,11 @@ type Email = { to: string; subject: string; html: string; text: string };
 export async function sendEmail({ to, subject, html, text }: Email): Promise<void> {
   const apiKey = process.env["RESEND_API_KEY"];
   const from = process.env["RESEND_FROM"];
+  if ((!apiKey || !from) && process.env.NODE_ENV !== "production") {
+    // Em desenvolvimento, sem Resend: mostra o email no terminal para poderes testar.
+    console.info(`[mail:dev] Para: ${to}\nAssunto: ${subject}\n${text}`);
+    return;
+  }
   if (!apiKey || !from) {
     console.error("[mail] RESEND_API_KEY / RESEND_FROM não configurados.");
     throw new Error("MAIL_NOT_CONFIGURED");
@@ -42,4 +47,17 @@ export function twoFactorEmail(code: string, purpose: TwoFactorPurpose): Omit<Em
 </div></body></html>`;
   const text = `${lead}\n\n${code}\n\nO código expira em 5 minutos. Se não foste tu, ignora este email.`;
   return { subject, html, text };
+}
+
+/** Email simples com um botão (confirmação de conta, nova palavra-passe). `url` é gerado pelo Better Auth. */
+export function linkEmail(opts: { subject: string; lead: string; button: string; url: string; note: string }): Omit<Email, "to"> {
+  const href = opts.url.replace(/&/g, "&amp;").replace(/"/g, "&quot;");
+  const html = `<!doctype html><html><body style="margin:0;padding:24px;background:#f4f5f7;font-family:Arial,Helvetica,sans-serif;color:#111">
+<div style="max-width:420px;margin:0 auto;background:#fff;border-radius:8px;padding:28px">
+<p style="margin:0 0 20px;font-size:15px">${opts.lead}</p>
+<p style="margin:0 0 20px"><a href="${href}" style="display:inline-block;background:#111;color:#fff;text-decoration:none;padding:10px 18px;border-radius:6px;font-size:14px">${opts.button}</a></p>
+<p style="margin:0;font-size:13px;color:#555">${opts.note}</p>
+</div></body></html>`;
+  const text = `${opts.lead}\n\n${opts.url}\n\n${opts.note}`;
+  return { subject: opts.subject, html, text };
 }

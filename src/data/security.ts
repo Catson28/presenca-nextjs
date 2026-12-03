@@ -1,11 +1,11 @@
 import "server-only";
 
 import { cache } from "react";
-import { createSupabaseServer } from "@/lib/supabase/server";
-import { getSupabaseAdmin } from "@/lib/supabase/admin";
-import type { Database } from "@/lib/supabase/types";
+import { headers } from "next/headers";
+import { auth } from "@/lib/auth";
+import { query, queryOne } from "@/lib/db";
 
-export type Role = Database["public"]["Enums"]["app_role"];
+export type Role = "gerente" | "designer" | "conteudo" | "video" | "lives";
 
 export type SecurityState = {
   fullName: string;
@@ -15,37 +15,37 @@ export type SecurityState = {
   roles: Role[];
 };
 
-type SessionClaims = { sub: string; session_id?: string; email?: string };
+export type SessionUser = { userId: string; sessionId: string; email: string; name: string };
 
-/** Utilizador da sessão actual (JWT verificado pelo Supabase), ou null. Uma leitura por pedido. */
-export const getSessionUser = cache(async () => {
-  const supabase = await createSupabaseServer();
-  const { data, error } = await supabase.auth.getClaims();
-  if (error || !data?.claims?.sub) return null;
-  const claims = data.claims as unknown as SessionClaims;
-  return { supabase, userId: claims.sub, sessionId: claims.session_id, email: claims.email };
+/** Utilizador da sessão actual (validada pelo Better Auth na base de dados), ou null. Uma leitura por pedido. */
+export const getSessionUser = cache(async (): Promise<SessionUser | null> => {
+  const res = await auth.api.getSession({ headers: await headers() });
+  if (!res?.user || !res.session) return null;
+  return { userId: res.user.id, sessionId: res.session.id, email: res.user.email, name: res.user.name };
 });
 
-/**
- * Estado de segurança da sessão. O perfil e as funções lêem-se com o cliente de serviço
- * (o userId já vem do JWT verificado): as políticas "exige 2fa" bloqueiam estas tabelas
- * a sessões que ainda não validaram o código. session_ok() corre com a sessão do utilizador,
- * porque depende do session_id do próprio JWT.
- */
-export async function getSecurityState(session: NonNullable<Awaited<ReturnType<typeof getSessionUser>>>): Promise<SecurityState> {
-  const admin = getSupabaseAdmin();
-  const [profile, roles, ok] = await Promise.all([
-    admin.from("profiles").select("full_name, two_factor_enabled").eq("id", session.userId).maybeSingle(),
-    admin.from("user_roles").select("role").eq("user_id", session.userId),
-    session.supabase.rpc("session_ok", { _user_id: session.userId }),
+/** Estado de segurança da sessão (2FA e função). */
+export async function getSecurityState(user: SessionUser): Promise<SecurityState> {
+  const [profile, roles, verified] = await Promise.all([
+    queryOne<{ two_factor_enabled: boolean }>(`select two_factor_enabled from profiles where user_id = $1`, [user.userId]),
+    query<{ role: Role }>(`select role from user_roles where user_id = $1`, [user.userId]),
+    queryOne<{ ok: boolean }>(
+      `select true as ok from verified_sessions where session_id = $1 and user_id = $2 and expires_at > now()`,
+      [user.sessionId, user.userId],
+    ),
   ]);
-  if (ok.error) throw new Error(ok.error.message);
-  if (profile.error) throw new Error(profile.error.message);
-  const twoFactorEnabled = profile.data?.two_factor_enabled ?? false;
+  const twoFactorEnabled = profile?.two_factor_enabled ?? false;
   return {
-    fullName: profile.data?.full_name ?? "",
+    fullName: user.name ?? "",
     twoFactorEnabled,
-    needsTwoFactor: twoFactorEnabled && ok.data !== true,
-    roles: (roles.data ?? []).map((r) => r.role),
+    needsTwoFactor: twoFactorEnabled && !verified,
+    roles: roles.map((r) => r.role),
   };
 }
+
+/** Sessão + segurança, uma vez por pedido. */
+export const getAppSession = cache(async () => {
+  const session = await getSessionUser();
+  if (!session) return null;
+  return { ...session, security: await getSecurityState(session) };
+});

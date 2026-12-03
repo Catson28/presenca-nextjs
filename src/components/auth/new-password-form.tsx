@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
-import { getSupabase } from "@/lib/supabase/client";
+import { authClient } from "@/lib/auth-client";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -19,6 +19,9 @@ export function NewPasswordForm() {
   const [confirm, setConfirm] = useState("");
   const [busy, setBusy] = useState(false);
 
+  const [token, setToken] = useState<string | null>(null);
+
+  // O link do email passa por /api/auth/reset-password/… e chega aqui com ?token=… (ou ?error=…).
   useEffect(() => {
     const urlError = readAuthUrlError();
     if (urlError) {
@@ -26,20 +29,13 @@ export function NewPasswordForm() {
       setState("invalid");
       return;
     }
-    let active = true;
-    const { data } = getSupabase().auth.onAuthStateChange((event) => {
-      if (event === "PASSWORD_RECOVERY" && active) setState("ready");
-    });
-    // getSession() só resolve depois de o Supabase processar o link do email.
-    getSupabase().auth.getSession().then(({ data: s }) => {
-      if (active && s.session) setState((cur) => (cur === "checking" ? "ready" : cur));
-    });
-    const timeout = setTimeout(() => active && setState((cur) => (cur === "checking" ? "invalid" : cur)), 5000);
-    return () => {
-      active = false;
-      clearTimeout(timeout);
-      data.subscription.unsubscribe();
-    };
+    const t = new URLSearchParams(window.location.search).get("token");
+    if (t) {
+      setToken(t);
+      setState("ready");
+    } else {
+      setState("invalid");
+    }
   }, []);
 
   async function submit(e: React.FormEvent) {
@@ -48,11 +44,10 @@ export function NewPasswordForm() {
     if (password !== confirm) return void toast.error("As palavras-passe não coincidem.");
     setBusy(true);
     try {
-      const { error } = await getSupabase().auth.updateUser({ password });
+      if (!token) throw new Error("INVALID_TOKEN");
+      // O servidor termina todas as sessões (revokeSessionsOnPasswordReset) e pede novo login.
+      const { error } = await authClient.resetPassword({ newPassword: password, token });
       if (error) throw error;
-      // Termina as outras sessões e pede novo login com a palavra-passe nova.
-      await getSupabase().auth.signOut({ scope: "others" });
-      await getSupabase().auth.signOut({ scope: "local" });
       clearSecurityCache();
       toast.success("Palavra-passe alterada. Entra com a nova.");
       router.push("/");

@@ -44,28 +44,30 @@ export const sendTwoFactorCode = (purpose: TwoFactorPurpose) => api<SendResult>(
 export const verifyTwoFactorCode = (purpose: TwoFactorPurpose, code: string) =>
   api<VerifyResult>("/api/two-factor/verify", { purpose, code });
 
-/** Traduz erros do Supabase Auth para português. */
+/** Traduz erros do Better Auth para português. */
 export function authErrorMessage(err: unknown): string {
-  const msg = err instanceof Error ? err.message : String(err ?? "");
-  const m = msg.toLowerCase();
-  if (m.includes("invalid login credentials")) return "Email ou palavra-passe errados.";
-  if (m.includes("email not confirmed")) return "Confirma primeiro o teu email (vê a caixa de entrada).";
-  if (m.includes("already registered") || m.includes("already been registered")) return "Já existe uma conta com este email.";
-  if (m.includes("password should be at least") || m.includes("weak password")) return "A palavra-passe é demasiado fraca. Usa pelo menos 8 caracteres.";
-  if (m.includes("rate limit") || m.includes("too many")) return "Demasiados pedidos. Espera um pouco e tenta de novo.";
-  if (m.includes("same password") || m.includes("different from the old")) return "A nova palavra-passe tem de ser diferente da anterior.";
+  const e = (err ?? {}) as { code?: string; message?: string; status?: number };
+  const code = (e.code ?? "").toUpperCase();
+  const m = (e.message ?? String(err ?? "")).toLowerCase();
+  if (code === "INVALID_EMAIL_OR_PASSWORD" || m.includes("invalid email or password")) return "Email ou palavra-passe errados.";
+  if (code === "EMAIL_NOT_VERIFIED") return "Confirma primeiro o teu email. Enviámos-te um novo link.";
+  if (code.startsWith("USER_ALREADY_EXISTS")) return "Já existe uma conta com este email.";
+  if (code === "PASSWORD_TOO_SHORT") return "A palavra-passe é demasiado fraca. Usa pelo menos 8 caracteres.";
+  if (code === "PASSWORD_TOO_LONG") return "A palavra-passe é demasiado longa.";
+  if (code === "INVALID_EMAIL") return "Email inválido.";
+  if (code === "INVALID_TOKEN" || code === "TOKEN_EXPIRED") return "Este link expirou ou já foi usado. Pede um novo.";
+  if (e.status === 429 || m.includes("too many")) return "Demasiados pedidos. Espera um pouco e tenta de novo.";
   if (m.includes("network") || m.includes("failed to fetch")) return "Sem ligação. Verifica a tua internet.";
   return "Ocorreu um erro. Tenta novamente.";
 }
 
-/** Lê erros que o Supabase põe no hash (#error=...&error_description=...) ou na query. */
+/** Lê erros que o Better Auth põe na query (?error=INVALID_TOKEN, ?error=token_expired…). */
 export function readAuthUrlError(): string | null {
   if (typeof window === "undefined") return null;
-  const raw = window.location.hash.replace(/^#/, "") || window.location.search.replace(/^\?/, "");
-  const params = new URLSearchParams(raw);
-  const code = params.get("error_code") ?? params.get("error");
+  const code = new URLSearchParams(window.location.search).get("error");
   if (!code) return null;
-  if (code === "otp_expired") return "Este link expirou ou já foi usado. Pede um novo.";
-  if (code === "access_denied") return "Acesso negado ou link inválido. Pede um novo.";
-  return params.get("error_description")?.replace(/\+/g, " ") ?? "Não foi possível concluir a operação.";
+  const c = code.toLowerCase();
+  if (c === "invalid_token" || c === "token_expired") return "Este link expirou ou já foi usado. Pede um novo.";
+  if (c === "user_not_found") return "Esta conta já não existe.";
+  return "Não foi possível concluir a operação.";
 }

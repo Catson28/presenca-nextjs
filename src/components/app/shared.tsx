@@ -1,34 +1,22 @@
 "use client";
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { getSupabase } from "@/lib/supabase/client";
+import { getDados } from "@/actions/app";
 import { Label } from "@/components/ui/label";
-import type { Database } from "@/lib/supabase/types";
 import type { MetaPost, MetaSmart, PubR } from "@/lib/regras";
 
 export type Pessoa = { id: string; nome: string; funcao: string };
-export type Goal = Database["public"]["Tables"]["goals"]["Row"];
-export type PubRow = Database["public"]["Tables"]["publications"]["Row"];
-export type Ausencia = Database["public"]["Tables"]["ausencias"]["Row"];
+export type { Ausencia, Goal, PubRow } from "@/actions/app";
+import type { Goal, PubRow } from "@/actions/app";
 
 export function useDados() {
   return useQuery({
     queryKey: ["dados"],
     queryFn: async () => {
-      const [p, r, pubs, metas, aus] = await Promise.all([
-        getSupabase().from("profiles").select("id, full_name"),
-        getSupabase().from("user_roles").select("user_id, role"),
-        getSupabase().from("publications").select("*").order("publicado_at", { ascending: false }),
-        getSupabase().from("goals").select("*").order("created_at"),
-        getSupabase().from("ausencias").select("*").order("dia"),
-      ]);
-      for (const x of [p, r, pubs, metas, aus]) if (x.error) throw x.error;
-      const pessoas: Pessoa[] = (p.data ?? []).map((x) => ({
-        id: x.id,
-        nome: x.full_name,
-        funcao: r.data?.find((y) => y.user_id === x.id)?.role ?? "conteudo",
-      }));
-      return { pessoas, pubs: pubs.data ?? [], metas: metas.data ?? [], ausencias: aus.data ?? [] };
+      const r = await getDados();
+      if (!r.ok) throw new Error(r.error);
+      const pessoas: Pessoa[] = r.data.pessoas;
+      return { pessoas, pubs: r.data.pubs, metas: r.data.metas, ausencias: r.data.ausencias };
     },
   });
 }

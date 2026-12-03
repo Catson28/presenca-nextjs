@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useEffect } from "react";
 
 /**
- * Se a leitura da base de dados falhar (Supabase em baixo, variável em falta), o visitante
+ * Se a leitura da base de dados falhar (base de dados em baixo, variável em falta), o visitante
  * vê esta página em vez de uma lista vazia que pareceria "não há projectos".
  */
 export default function ErrorPage({ error, reset }: { error: Error & { digest?: string }; reset: () => void }) {

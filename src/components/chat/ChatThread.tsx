@@ -3,10 +3,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Check, CheckCheck, SendHorizontal } from "lucide-react";
 import { toast } from "sonner";
-import { getSupabase } from "@/lib/supabase/client";
+import { getMessages, markConversationRead, sendMessage } from "@/actions/chat";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
-import { MAX_MESSAGE_LENGTH, type ChatMessage } from "@/lib/chat";
+import { MAX_MESSAGE_LENGTH, POLL_MS, type ChatMessage } from "@/lib/chat";
 
 type Props = {
   conversationId: string;
@@ -23,8 +23,9 @@ const day = (iso: string) => new Date(iso).toLocaleDateString("pt-PT", { day: "n
 const sameDay = (a: string, b: string) => new Date(a).toDateString() === new Date(b).toDateString();
 
 /**
- * Conversa em tempo real. Usa o Supabase Realtime (WebSocket) com as mesmas regras RLS da base
- * de dados: cada utilizador só recebe eventos das conversas a que tem acesso.
+ * Conversa quase em tempo real: o browser pergunta ao servidor por mensagens novas a cada
+ * poucos segundos (só com o separador visível). O servidor só devolve conversas a que o
+ * utilizador tem acesso.
  */
 export function ChatThread({ conversationId, meId, peerName }: Props) {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
@@ -33,62 +34,64 @@ export function ChatThread({ conversationId, meId, peerName }: Props) {
   const [text, setText] = useState("");
   const [sending, setSending] = useState(false);
   const listRef = useRef<HTMLDivElement>(null);
+  // id da última mensagem recebida (da outra pessoa): quando muda, marcamos como lida.
+  const lastIncomingId = useRef<string | undefined>(undefined);
 
   const markRead = useCallback(() => {
     if (document.visibilityState !== "visible") return;
-    void getSupabase().rpc("mark_conversation_read", { _conversation_id: conversationId });
+    void markConversationRead(conversationId);
   }, [conversationId]);
 
   const load = useCallback(async () => {
-    const { data, error } = await getSupabase()
-      .from("messages")
-      .select("*")
-      .eq("conversation_id", conversationId)
-      .order("created_at", { ascending: false })
-      .limit(200);
-    if (error) {
-      toast.error("Não foi possível carregar as mensagens.");
-    } else {
-      setMessages((data ?? []).reverse());
+    const res = await getMessages(conversationId);
+    if (!res.ok) {
+      setStatus("offline");
+      return false;
     }
-    setLoading(false);
-  }, [conversationId]);
+    setStatus("live");
+    lastIncomingId.current = [...res.data].reverse().find((m) => m.sender_id !== meId)?.id;
+    setMessages((prev) => {
+      const next = res.data;
+      // Evita re-renderizar quando nada mudou.
+      const same = prev.length === next.length && prev.every((m, i) => m.id === next[i]!.id && m.read_at === next[i]!.read_at);
+      return same ? prev : next;
+    });
+    return true;
+  }, [conversationId, meId]);
 
   useEffect(() => {
+    let active = true;
     setLoading(true);
     setMessages([]);
     setStatus("connecting");
-    void load().then(markRead);
+    lastIncomingId.current = undefined;
+    void load().then((ok) => {
+      if (!active) return;
+      setLoading(false);
+      if (ok) markRead();
+    });
 
-    const filter = `conversation_id=eq.${conversationId}`;
-    const channel = getSupabase()
-      .channel(`chat-${conversationId}`)
-      .on("postgres_changes", { event: "INSERT", schema: "public", table: "messages", filter }, (payload) => {
-        const m = payload.new as ChatMessage;
-        setMessages((prev) => (prev.some((x) => x.id === m.id) ? prev : [...prev, m]));
-        if (m.sender_id !== meId) markRead();
-      })
-      .on("postgres_changes", { event: "UPDATE", schema: "public", table: "messages", filter }, (payload) => {
-        const m = payload.new as ChatMessage;
-        setMessages((prev) => prev.map((x) => (x.id === m.id ? m : x)));
-      })
-      .subscribe((s) => {
-        if (s === "SUBSCRIBED") {
-          setStatus("live");
-          void load(); // recupera o que possa ter chegado durante uma desligação
-        } else if (s === "CHANNEL_ERROR" || s === "TIMED_OUT" || s === "CLOSED") {
-          setStatus("offline");
-        }
-      });
-
-    window.addEventListener("focus", markRead);
-    document.addEventListener("visibilitychange", markRead);
-    return () => {
-      window.removeEventListener("focus", markRead);
-      document.removeEventListener("visibilitychange", markRead);
-      void getSupabase().removeChannel(channel);
+    const tick = async () => {
+      if (document.visibilityState !== "visible") return;
+      const before = lastIncomingId.current;
+      await load();
+      if (active && lastIncomingId.current !== before) markRead();
     };
-  }, [conversationId, meId, load, markRead]);
+    const timer = window.setInterval(() => void tick(), POLL_MS);
+    const onFocus = () => {
+      void tick();
+      markRead();
+    };
+
+    window.addEventListener("focus", onFocus);
+    document.addEventListener("visibilitychange", onFocus);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+      window.removeEventListener("focus", onFocus);
+      document.removeEventListener("visibilitychange", onFocus);
+    };
+  }, [conversationId, load, markRead]);
 
   // Desce para a última mensagem quando chega/envia uma nova.
   useEffect(() => {
@@ -100,20 +103,13 @@ export function ChatThread({ conversationId, meId, peerName }: Props) {
     const body = text.trim();
     if (!body || sending) return;
     setSending(true);
-    const { data, error } = await getSupabase()
-      .from("messages")
-      .insert({ conversation_id: conversationId, sender_id: meId, body })
-      .select("*")
-      .single();
-    if (error) {
-      toast.error(
-        error.message.includes("rate_limited")
-          ? "Estás a enviar mensagens depressa demais. Aguarda um momento."
-          : "Não foi possível enviar a mensagem. Tenta novamente.",
-      );
+    const res = await sendMessage(conversationId, body);
+    if (!res.ok) {
+      toast.error(res.error);
     } else {
       setText("");
-      setMessages((prev) => (prev.some((x) => x.id === data.id) ? prev : [...prev, data]));
+      const m = res.data;
+      setMessages((prev) => (prev.some((x) => x.id === m.id) ? prev : [...prev, m]));
     }
     setSending(false);
   }
@@ -125,7 +121,7 @@ export function ChatThread({ conversationId, meId, peerName }: Props) {
       <div className="flex items-center justify-between border-b border-border px-4 py-3">
         <p className="truncate text-sm font-medium">{peerName}</p>
         <span className="flex items-center gap-2 font-mono text-[0.7rem] text-muted-foreground" aria-live="polite">
-          <span className={`h-2 w-2 rounded-full ${status === "live" ? "bg-success" : status === "offline" ? "bg-destructive" : "bg-muted-foreground"}`} />
+          <span className={`h-2 w-2 rounded-full ${status === "live" ? "bg-primary" : status === "offline" ? "bg-destructive" : "bg-warning"}`} />
           {status === "live" ? "Em direto" : status === "offline" ? "Sem ligação" : "A ligar…"}
         </span>
       </div>

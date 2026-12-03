@@ -3,11 +3,11 @@
 import { useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
-import { getSupabase } from "@/lib/supabase/client";
+import { authClient } from "@/lib/auth-client";
 import { Button } from "@/components/ui/button";
 import { LogOut } from "lucide-react";
 import { clearSecurityCache } from "@/lib/auth-flow";
-import { totalPorLer, useChatRealtime, useConversas } from "@/lib/chat";
+import { totalPorLer, useConversas } from "@/lib/chat";
 import { FUNCOES } from "./funcoes";
 import { useDados } from "./shared";
 import { Criador } from "./Criador";
@@ -27,8 +27,7 @@ export function AppShell({ userId, email }: { userId: string; email: string }) {
   const router = useRouter();
   const { data, isLoading, error } = useDados();
   const [vista, setVista] = useState<Vista>("painel");
-  // Hooks antes de qualquer retorno antecipado: ligação em tempo real + contador de não lidas.
-  useChatRealtime();
+  // Hooks antes de qualquer retorno antecipado: contador de não lidas (actualizado a cada poucos segundos).
   const { data: conversas } = useConversas();
 
   if (isLoading) return <div className="min-h-screen grid place-items-center text-muted-foreground">A carregar…</div>;
@@ -38,7 +37,7 @@ export function AppShell({ userId, email }: { userId: string; email: string }) {
   const porLer = totalPorLer(conversas, souGerente);
 
   async function sair() {
-    await getSupabase().auth.signOut();
+    await authClient.signOut();
     clearSecurityCache();
     queryClient.clear(); // não deixa dados da conta anterior em memória
     router.refresh();

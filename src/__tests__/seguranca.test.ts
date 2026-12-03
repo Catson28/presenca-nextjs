@@ -31,8 +31,9 @@ describe("2FA crypto", () => {
 
 describe("authErrorMessage", () => {
   it("traduz os erros mais comuns", () => {
-    expect(authErrorMessage(new Error("Invalid login credentials"))).toBe("Email ou palavra-passe errados.");
-    expect(authErrorMessage(new Error("Email not confirmed"))).toContain("Confirma primeiro");
+    expect(authErrorMessage({ code: "INVALID_EMAIL_OR_PASSWORD", message: "Invalid email or password" })).toBe("Email ou palavra-passe errados.");
+    expect(authErrorMessage({ code: "EMAIL_NOT_VERIFIED", message: "Email not verified" })).toContain("Confirma primeiro");
+    expect(authErrorMessage({ code: "USER_ALREADY_EXISTS_USE_ANOTHER_EMAIL" })).toBe("Já existe uma conta com este email.");
     expect(authErrorMessage(new Error("???"))).toBe("Ocorreu um erro. Tenta novamente.");
   });
 });

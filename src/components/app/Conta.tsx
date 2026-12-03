@@ -3,7 +3,8 @@
 import { useEffect, useState } from "react";
 import { ShieldCheck, ShieldOff } from "lucide-react";
 import { toast } from "sonner";
-import { getSupabase } from "@/lib/supabase/client";
+import { atualizarNome } from "@/actions/app";
+import { authClient } from "@/lib/auth-client";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -14,7 +15,7 @@ import { useRecarregar } from "./shared";
 type Props = { userId: string; email: string; nome: string };
 
 /** Nome, verificação em dois passos e alteração de palavra-passe. */
-export function Conta({ userId, email, nome }: Props) {
+export function Conta({ email, nome }: Props) {
   const recarregar = useRecarregar();
   const [nomeEdit, setNomeEdit] = useState(nome);
   const [nomeGuardado, setNomeGuardado] = useState(nome);
@@ -35,9 +36,9 @@ export function Conta({ userId, email, nome }: Props) {
   async function guardarNome(e: React.FormEvent) {
     e.preventDefault();
     setAGuardar(true);
-    const { error } = await getSupabase().from("profiles").update({ full_name: nomeEdit.trim() }).eq("id", userId);
+    const r = await atualizarNome(nomeEdit);
     setAGuardar(false);
-    if (error) return toast.error("Não foi possível guardar o nome.");
+    if (!r.ok) return toast.error(r.error);
     setNomeGuardado(nomeEdit.trim());
     toast.success("Nome guardado.");
     void recarregar();
@@ -51,7 +52,7 @@ export function Conta({ userId, email, nome }: Props) {
   }
 
   async function alterarPalavraPasse() {
-    const { error } = await getSupabase().auth.resetPasswordForEmail(email, { redirectTo: `${window.location.origin}/new-password` });
+    const { error } = await authClient.requestPasswordReset({ email, redirectTo: "/new-password" });
     if (error) toast.error("Não foi possível enviar o email. Tenta mais tarde.");
     else toast.success("Enviámos um link para o teu email.");
   }

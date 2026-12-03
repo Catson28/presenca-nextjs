@@ -1,87 +1,76 @@
-# Presença — Metas e publicações da equipa (Next.js)
+# Presença — Metas e publicações da equipa (Next.js + Neon + Better Auth)
 
-Conversão do sistema de produtividade (antes TanStack Start, gerado no Lovable) para **Next.js 15 (App Router,
-TypeScript)**, com a mesma organização do projecto de referência e do portfolio já convertido: `src/app`,
-`src/app/api`, `src/components`, `src/lib`, `src/data`, `src/schemas`, `src/middleware.ts` e `src/routes.ts`.
+Next.js 15 (App Router, TypeScript). Base de dados **Neon** (Postgres) e autenticação **Better Auth**
+(email + palavra-passe, confirmação de email, recuperação de palavra-passe). O 2FA por código no email continua a existir.
 
-A base de dados, a autenticação, o 2FA e o chat continuam no **Supabase**. **Não há migração nova**: a base
-de dados fica exactamente como está.
+## Porque dava `500 MIDDLEWARE_INVOCATION_FAILED` na Vercel
 
-## O que mudou e o que ficou igual
+O `middleware.ts` antigo criava um cliente do Supabase em cada pedido e lançava um erro quando faltavam as
+variáveis `NEXT_PUBLIC_SUPABASE_*` na Vercel. O middleware novo só verifica se existe o cookie de sessão:
+não usa a base de dados nem variáveis de ambiente, por isso não volta a falhar dessa forma.
 
-- **Igual para quem usa:** o ecrã de entrada, o painel do gerente e o de cada membro (desempenho, publicar,
-  ausências), as metas SMART e por publicação, o chat em tempo real e a aba Conta (nome, 2FA, palavra-passe).
-- **A decisão sai do browser e passa para o servidor.** Em `/`, o servidor Next decide o que mostrar: sem sessão,
-  o ecrã de entrada; com 2FA por validar, o pedido de código; caso contrário, o painel. Antes era o browser que
-  decidia (a página tinha `ssr: false`).
-- **Sessão em cookies** (`@supabase/ssr`) em vez de localStorage. Quem tinha sessão aberta no site antigo tem de
-  voltar a entrar uma vez.
-- **2FA por rotas `/api`** (`/api/security`, `/api/two-factor/send`, `/api/two-factor/verify`), em vez das *server
-  functions* do TanStack. As regras são as mesmas: 6 dígitos, 5 minutos, 5 tentativas, reenvio a cada 30 s, HMAC.
-  Os pedidos vindos de outro site são recusados.
+## Deploy na Vercel (passo a passo)
 
-## Instalação
+1. **Neon** → cria um projecto → *SQL Editor* → cola o conteúdo de `db/schema.sql` → *Run* (uma vez).
+2. **Neon** → *Connect* → activa *Connection pooling* → copia a connection string (o host tem `-pooler`).
+3. **Vercel** → *Settings → Environment Variables* → cria estas (ver `.env.example`):
 
-### 1. Variáveis de ambiente
+   | Variável | Valor |
+   |---|---|
+   | `DATABASE_URL` | a connection string pooled do Neon |
+   | `BETTER_AUTH_SECRET` | `openssl rand -base64 32` (ou qualquer texto aleatório com 32+ caracteres) |
+   | `BETTER_AUTH_URL` | o URL do site, ex.: `https://teu-site.vercel.app` (sem `/` no fim) |
+   | `GERENTE_EMAIL` | o email do gerente (esta conta vira gerente ao registar-se) |
+   | `RESEND_API_KEY`, `RESEND_FROM` | iguais ao projecto antigo |
 
-Copia `.env.example` para `.env.local`. Os valores são os do projecto antigo, mas os nomes das chaves públicas mudam:
+   Apaga as antigas `NEXT_PUBLIC_SUPABASE_*` e `SUPABASE_SERVICE_ROLE_KEY`.
+4. Faz *Redeploy*.
+5. Abre o site → *Configuração inicial: criar o gerente* → usa o `GERENTE_EMAIL` → confirma o email.
+6. A equipa cria as contas normalmente (cada pessoa escolhe a sua função).
 
-| Antes (Vite) | Agora (Next) |
+Com domínio próprio: põe-no em `BETTER_AUTH_URL` e, se também usares o endereço `*.vercel.app`, junta-o em
+`BETTER_AUTH_TRUSTED_ORIGINS` (separado por vírgulas).
+
+## Passar os dados que já estão no Supabase (opcional)
+
+As contas não passam (as palavras-passe do Supabase não são compatíveis): cada pessoa cria a conta de novo.
+Como publicações, metas e ausências pertencem a cada pessoa, a forma mais simples é começar do zero.
+Se precisares mesmo do histórico, exporta-o do Supabase (`pg_dump --data-only -t public.publications -t public.goals -t public.ausencias`)
+e troca os ids antigos dos utilizadores pelos novos (`select id, email from "user"` no Neon) antes de importar.
+
+## O que mudou
+
+| Antes (Supabase) | Agora |
 |---|---|
-| `VITE_SUPABASE_URL` / `SUPABASE_URL` | `NEXT_PUBLIC_SUPABASE_URL` |
-| `VITE_SUPABASE_PUBLISHABLE_KEY` / `SUPABASE_PUBLISHABLE_KEY` | `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` |
-| `SUPABASE_SERVICE_ROLE_KEY`, `RESEND_API_KEY`, `RESEND_FROM` | iguais (só no servidor) |
+| Supabase Auth | Better Auth (`src/lib/auth.ts`, rota `/api/auth/*`) |
+| Regras RLS + políticas "exige 2fa" | Verificações no servidor: `src/lib/guards.ts` + server actions em `src/actions/` |
+| Browser lia/escrevia directamente na base de dados | O browser chama server actions; a base de dados só é acessível no servidor |
+| Chat por WebSocket (Supabase Realtime) | Polling a cada 4 s (só com o separador visível) |
+| Gerente: primeiro registo com `signup_kind=gerente` | Conta com o email de `GERENTE_EMAIL` (a função "gerente" nunca se escolhe no registo) |
+| Ausências: 24 h de antecedência | Igual (continua a ser validado na base de dados) |
 
-`SUPABASE_SERVICE_ROLE_KEY` é obrigatória: além do 2FA, o servidor precisa dela para saber se uma sessão ainda deve
-o código. As políticas "exige 2fa" escondem o próprio perfil a essa sessão.
-
-### 2. Base de dados e Supabase Auth
-
-Nada a fazer se a migração `0004_auth_2fa_chat.sql` já está aplicada. As cinco migrações estão em
-`supabase/migrations/` como histórico. Os *Redirect URLs* continuam `https://TEU-DOMINIO/new-verification` e
-`https://TEU-DOMINIO/new-password` (acrescenta `http://localhost:3000/…` para testar localmente).
-
-### 3. Correr
+## Correr em local
 
 ```bash
 npm install
-npm run dev        # http://localhost:3000
-npm test           # regras, metas, 2FA e regras da base de dados (Postgres em memória)
-npm run build && npm start
+cp .env.example .env.local   # preenche DATABASE_URL e BETTER_AUTH_*
+npm run dev                  # http://localhost:3000
+npm test                     # regras das metas e 2FA
 ```
+
+Em desenvolvimento, sem `RESEND_API_KEY`, os emails (links e códigos) aparecem no terminal.
 
 ## Estrutura
 
 ```
+db/schema.sql                esquema completo para o Neon
 src/
-  middleware.ts            renova a sessão do Supabase em cada pedido
-  app/
-    page.tsx               a app: entrada, código 2FA ou painel (decidido no servidor)
-    reset/ new-password/ new-verification/ error/
-    api/security, api/two-factor/{send,verify}
-  components/app/          AppShell (abas), AuthScreen, Criador, Gerente, ConfigurarMetas, Mensagens, Conta
-  components/auth, chat, ui
-  data/security.ts         sessão e estado do 2FA no servidor
-  lib/                     regras.ts e metas.ts (sem alterações), chat, 2FA, email, clientes Supabase
-supabase/migrations/       0000–0004 (já aplicadas)
+  middleware.ts              leve: não usa a base de dados
+  app/page.tsx               a app toda: entrada → código 2FA → painel (gerente ou equipa)
+  lib/auth.ts, auth-client.ts   Better Auth (servidor / browser)
+  lib/db.ts                  ligação ao Neon (pg)
+  lib/guards.ts              sessão + 2FA + função
+  lib/two-factor.ts          2FA por email
+  actions/app.ts             dados, publicações, metas, ausências, nome
+  actions/chat.ts            chat gerente <-> equipa
 ```
-
-## Regras que hoje só o ecrã garante
-
-Ao rever o projecto encontrei regras de negócio que o browser aplica e a base de dados não. Alguém que chame a API
-do Supabase directamente consegue contorná-las. **Não as alterei**, para a conversão não mudar o comportamento:
-
-- **Uma publicação de cada vez:** registar outra antes de preencher os resultados da anterior.
-- **Metas definidas pelo gerente:** um membro pode alterar o alvo dessas metas ou apagá-las (a política deixa
-  editar as próprias metas, venham de quem vierem).
-- **Fecho da meta SMART:** o membro pode fechá-la com qualquer resultado e mudar os números de uma publicação já
-  fechada.
-
-Se quiseres, posso pôr estas regras na base de dados com testes, como fiz no portfolio.
-
-## Notas
-
-- O link de "nova palavra-passe" tem de ser aberto no mesmo browser onde foi pedido (fluxo PKCE do Supabase).
-- Os membros continuam a ver "Gerente" no chat, em vez do nome. A política de perfis só deixa cada um ler o seu.
-- Este projecto já não é TanStack Start, por isso o editor do Lovable deixa de o conseguir editar.
-- O `.env` não vai no projecto. Nunca o partilhes em zips.

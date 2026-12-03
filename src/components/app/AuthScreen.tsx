@@ -3,7 +3,8 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
-import { getSupabase } from "@/lib/supabase/client";
+import { authClient } from "@/lib/auth-client";
+import { gerenteExiste } from "@/actions/app";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -29,7 +30,7 @@ export function AuthScreen() {
 
   // O acesso à "configuração inicial" só aparece enquanto ainda não existir gerente.
   useEffect(() => {
-    getSupabase().rpc("gerente_existe").then(({ data }) => setSemGerente(data === false));
+    void gerenteExiste().then((existe) => setSemGerente(!existe));
   }, []);
 
   useEffect(() => {
@@ -43,23 +44,28 @@ export function AuthScreen() {
     setBusy(true);
     try {
       if (modo === "entrar") {
-        const { error } = await getSupabase().auth.signInWithPassword({ email: email.trim(), password: senha });
-        if (error) throw error;
+        const { error } = await authClient.signIn.email({ email: email.trim(), password: senha });
+        if (error) {
+          // Conta por confirmar: reenviamos o link de confirmação.
+          if (error.code === "EMAIL_NOT_VERIFIED") {
+            await authClient.sendVerificationEmail({ email: email.trim(), callbackURL: "/new-verification" });
+          }
+          throw error;
+        }
         router.refresh(); // o servidor decide: pedir o código 2FA ou mostrar o painel
         return;
       }
       if (senha !== confirmar) return void toast.error("As palavras-passe não coincidem.");
-      const { data, error } = await getSupabase().auth.signUp({
+      // O servidor decide a função: gerente só se o email for o de GERENTE_EMAIL e ainda não houver gerente.
+      const { data, error } = await authClient.signUp.email({
+        name: nome.trim(),
         email: email.trim(),
         password: senha,
-        options: {
-          emailRedirectTo: `${window.location.origin}/new-verification`,
-          // signup_kind decide, no servidor, se esta conta pode ser a do gerente (ver migração 0004)
-          data: { full_name: nome.trim(), signup_kind: modo === "gerente" ? "gerente" : "membro", ...(modo === "criar" ? { funcao } : {}) },
-        },
+        funcao: modo === "criar" ? funcao : "conteudo",
+        callbackURL: "/new-verification",
       });
       if (error) throw error;
-      if (data.session) {
+      if (data?.token) {
         router.refresh();
       } else {
         setEnviadoPara(email.trim());
@@ -74,11 +80,7 @@ export function AuthScreen() {
 
   async function reenviar() {
     if (!enviadoPara) return;
-    const { error } = await getSupabase().auth.resend({
-      type: "signup",
-      email: enviadoPara,
-      options: { emailRedirectTo: `${window.location.origin}/new-verification` },
-    });
+    const { error } = await authClient.sendVerificationEmail({ email: enviadoPara, callbackURL: "/new-verification" });
     if (error) return void toast.error(authErrorMessage(error));
     toast.success("Email reenviado.");
     setEspera(60);
@@ -131,7 +133,7 @@ export function AuthScreen() {
                     </Select>
                   </div>
                 ) : (
-                  <p className="text-xs text-muted-foreground">Esta conta será o gerente da equipa. Só funciona enquanto ainda não existir gerente.</p>
+                  <p className="text-xs text-muted-foreground">Usa o email definido em GERENTE_EMAIL (na Vercel). Essa conta será o gerente da equipa.</p>
                 )}
               </>
             )}

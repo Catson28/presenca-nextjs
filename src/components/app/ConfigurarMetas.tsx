@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { getSupabase } from "@/lib/supabase/client";
+import { criarMetas } from "@/actions/app";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -31,9 +31,9 @@ export function ConfigurarMetas({ userId, comPosts, titulo, aoTerminar }: { user
     const posts = comPosts
       ? linhas.filter((l) => +l.alvo > 0).map((l) => ({ user_id: userId, tipo: "post", metrica: l.metrica, alvo: +l.alvo, periodo: "post" as const, prazo_horas: +l.prazo || 24 }))
       : [];
-    const { error } = await getSupabase().from("goals").insert([...rows, ...posts]);
+    const r = await criarMetas([...rows, ...posts]);
     setBusy(false);
-    if (error) return void toast.error("Não foi possível guardar as metas.");
+    if (!r.ok) return void toast.error(r.error);
     toast.success("Metas guardadas.");
     await recarregar();
     aoTerminar?.();

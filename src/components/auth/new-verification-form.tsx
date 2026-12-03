@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
-import { getSupabase } from "@/lib/supabase/client";
+import { authClient } from "@/lib/auth-client";
 import { Button } from "@/components/ui/button";
 import { AuthLayout, linkClass } from "@/components/auth/AuthLayout";
 import { readAuthUrlError } from "@/lib/auth-flow";
@@ -21,11 +21,10 @@ export function NewVerificationForm() {
       return;
     }
     let active = true;
-    // getSession() só resolve depois de o Supabase processar o link de confirmação.
-    getSupabase().auth.getSession().then(({ data }) => {
+    // O link do email passou por /api/auth/verify-email, que confirmou a conta e (normalmente) iniciou sessão.
+    void authClient.getSession().then(({ data }) => {
       if (!active) return;
-      // Sem sessão (ex.: link aberto noutro dispositivo) o email pode ter ficado confirmado na mesma.
-      setStatus(data.session ? "signed-in" : "confirmed");
+      setStatus(data?.session ? "signed-in" : "confirmed");
     });
     return () => {
       active = false;

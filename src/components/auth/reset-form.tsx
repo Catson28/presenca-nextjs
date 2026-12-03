@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useState } from "react";
 import { toast } from "sonner";
-import { getSupabase } from "@/lib/supabase/client";
+import { authClient } from "@/lib/auth-client";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -19,11 +19,9 @@ export function ResetForm() {
     e.preventDefault();
     setBusy(true);
     try {
-      const { error } = await getSupabase().auth.resetPasswordForEmail(email.trim(), {
-        redirectTo: `${window.location.origin}/new-password`,
-      });
+      const { error } = await authClient.requestPasswordReset({ email: email.trim(), redirectTo: "/new-password" });
       // Só mostramos erros de limite/rede. Nunca revelamos se o email existe.
-      if (error && /rate|too many|network|fetch/i.test(error.message)) throw error;
+      if (error && (error.status === 429 || /rate|too many|network|fetch/i.test(error.message ?? ""))) throw error;
       setDone(true);
     } catch (err) {
       toast.error(authErrorMessage(err));

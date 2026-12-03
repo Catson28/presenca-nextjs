@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { getSupabase } from "@/lib/supabase/client";
+import { criarPublicacao, fecharMeta, guardarResultados, marcarAusencia } from "@/actions/app";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -107,8 +107,8 @@ function Publicar({ dados, userId }: { dados: Dados; userId: string }) {
   async function guardar(e: React.FormEvent): Promise<void> {
     e.preventDefault();
     if (!/^https?:\/\//i.test(f.url)) return void toast.error("O link tem de começar por http:// ou https://");
-    const { error } = await getSupabase().from("publications").insert({ titulo: f.titulo, url: f.url, canal: f.canal as Canal, publicado_em: iso(new Date()), goal_id: eu.smartAtual?.id ?? null });
-    if (error) return void toast.error("Não foi possível guardar.");
+    const r = await criarPublicacao({ titulo: f.titulo, url: f.url, canal: f.canal as Canal, publicado_em: iso(new Date()), goal_id: eu.smartAtual?.id ?? null });
+    if (!r.ok) return void toast.error(r.error);
     toast.success("Publicação registada. O prazo começou a contar.");
     setF({ titulo: "", url: "", canal: "instagram" });
     recarregar();
@@ -161,8 +161,8 @@ function Resultados({ pub, aviso, aoGuardar }: { pub: PubRow; aviso: string; aoG
   const [v, setV] = useState<Record<Num, string>>(Object.fromEntries(campos.map((c) => [c, String(pub[c] || "")])) as Record<Num, string>);
   async function guardar(e: React.FormEvent): Promise<void> {
     e.preventDefault();
-    const { error } = await getSupabase().from("publications").update({ ...Object.fromEntries(campos.map((c) => [c, +v[c] || 0])), resultados_ok: true }).eq("id", pub.id);
-    if (error) return void toast.error("Não foi possível guardar.");
+    const r = await guardarResultados(pub.id, Object.fromEntries(campos.map((c) => [c, +v[c] || 0])) as Record<Num, number>);
+    if (!r.ok) return void toast.error(r.error);
     toast.success("Resultados guardados.");
     aoGuardar?.();
     recarregar();
@@ -218,8 +218,8 @@ function FecharSmart({ meta, pubs }: { meta: NonNullable<ReturnType<typeof daPes
   const porFechar = pubs.filter((p) => !p.resultados_ok && resultadoSmartPertence(p, meta));
   async function fechar(e: React.FormEvent): Promise<void> {
     e.preventDefault();
-    const { error } = await getSupabase().from("goals").update({ fechada: true, resultado: +valor }).eq("id", meta.id);
-    if (error) return void toast.error("Não foi possível fechar a meta.");
+    const r = await fecharMeta(meta.id, +valor);
+    if (!r.ok) return void toast.error(r.error);
     recarregar();
   }
   return (
@@ -243,8 +243,8 @@ function Ausencias({ dados, userId }: { dados: Dados; userId: string }) {
   async function marcar(e: React.FormEvent): Promise<void> {
     e.preventDefault();
     if (!podeMarcarAusencia(dia, new Date())) return void toast.error("Tens de marcar com pelo menos 24 horas de antecedência.");
-    const { error } = await getSupabase().from("ausencias").insert({ dia, motivo });
-    if (error) return void toast.error(error.message.includes("antecedência") ? "Tens de marcar com pelo menos 24 horas de antecedência." : "Não foi possível marcar (talvez esse dia já esteja marcado).");
+    const r = await marcarAusencia(dia, motivo);
+    if (!r.ok) return void toast.error(r.error);
     toast.success("Ausência marcada.");
     setMotivo("");
     recarregar();

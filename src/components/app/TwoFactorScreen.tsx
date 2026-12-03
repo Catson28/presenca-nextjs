@@ -2,7 +2,7 @@
 
 import { useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
-import { getSupabase } from "@/lib/supabase/client";
+import { authClient } from "@/lib/auth-client";
 import { TwoFactorCodeForm } from "@/components/auth/TwoFactorCodeForm";
 import { clearSecurityCache } from "@/lib/auth-flow";
 
@@ -14,7 +14,7 @@ export function TwoFactorScreen() {
   // Código aceite: o servidor volta a avaliar a sessão e mostra o painel.
   const onVerified = () => router.refresh();
   async function cancelar() {
-    await getSupabase().auth.signOut();
+    await authClient.signOut();
     clearSecurityCache();
     queryClient.clear();
     router.refresh();
