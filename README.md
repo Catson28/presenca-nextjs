@@ -31,6 +31,22 @@ não usa a base de dados nem variáveis de ambiente, por isso não volta a falha
 Com domínio próprio: põe-no em `BETTER_AUTH_URL` e, se também usares o endereço `*.vercel.app`, junta-o em
 `BETTER_AUTH_TRUSTED_ORIGINS` (separado por vírgulas).
 
+## Criar a conta principal com o seeder (alternativa ao registo)
+
+Cria o gerente directamente na base de dados, já com o email confirmado (não precisa do Resend):
+
+1. No teu computador, no `.env.local`, põe `DATABASE_URL` (a do Neon), `GERENTE_EMAIL` e, se quiseres, `SEED_PASSWORD`.
+2. Corre:
+
+   ```bash
+   npm install
+   npm run db:seed
+   ```
+3. Entra no site com esse email e a palavra-passe (a tua, ou a que o seeder mostrar no terminal).
+
+Podes correr de novo sem duplicar nada. Com `SEED_PASSWORD` definida, troca a palavra-passe (útil se a esqueceres).
+Se já existir outro gerente com outro email, o seeder pára sem alterar nada.
+
 ## Passar os dados que já estão no Supabase (opcional)
 
 As contas não passam (as palavras-passe do Supabase não são compatíveis): cada pessoa cria a conta de novo.
