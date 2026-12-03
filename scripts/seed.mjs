@@ -38,6 +38,12 @@ try {
   abort(`Não foi possível ligar à base de dados: ${err.message}`);
 }
 
+const ready = await client.query(`select to_regclass('public."user"') is not null as ok`);
+if (!ready.rows[0].ok) {
+  await client.end();
+  abort("As tabelas ainda não existem nesta base de dados. Corre primeiro: npm run db:setup");
+}
+
 try {
   await client.query("begin");
 

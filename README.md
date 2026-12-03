@@ -11,7 +11,9 @@ não usa a base de dados nem variáveis de ambiente, por isso não volta a falha
 
 ## Deploy na Vercel (passo a passo)
 
-1. **Neon** → cria um projecto → *SQL Editor* → cola o conteúdo de `db/schema.sql` → *Run* (uma vez).
+1. **Neon** → cria um projecto. Para criar as tabelas, escolhe uma opção:
+   - no teu computador, com `DATABASE_URL` no `.env.local`: `npm install` e depois `npm run db:setup`; ou
+   - no Neon → *SQL Editor* → cola o conteúdo de `db/schema.sql` → *Run* (uma vez).
 2. **Neon** → *Connect* → activa *Connection pooling* → copia a connection string (o host tem `-pooler`).
 3. **Vercel** → *Settings → Environment Variables* → cria estas (ver `.env.example`):
 
@@ -40,7 +42,8 @@ Cria o gerente directamente na base de dados, já com o email confirmado (não p
 
    ```bash
    npm install
-   npm run db:seed
+   npm run db:setup   # cria as tabelas (se ainda não existirem)
+   npm run db:seed    # cria a conta principal
    ```
 3. Entra no site com esse email e a palavra-passe (a tua, ou a que o seeder mostrar no terminal).
 
